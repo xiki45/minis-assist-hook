@@ -160,13 +160,15 @@ public class XiaoAiRedirect implements IXposedHookLoadPackage {
                 + " (process=" + lpparam.processName + ", REDIRECT_ENABLED=" + REDIRECT_ENABLED + ")");
         XposedBridge.log(TAG + " hooking " + lpparam.packageName + " (REDIRECT_ENABLED=" + REDIRECT_ENABLED + ")");
 
-        hookActivity();
-        hookService();
-        hookActivityThreadReceiver(lpparam.classLoader);
-        hookActivityThreadBindService(lpparam.classLoader);
-        hookActivityThreadServiceArgs(lpparam.classLoader);
-        hookVoiceServiceOnStartCommand(lpparam.classLoader);
-        hookVoiceServiceHandleIntent(lpparam.classLoader);
+        if (REDIRECT_ENABLED) {
+            hookActivity();
+            hookService();
+            hookActivityThreadReceiver(lpparam.classLoader);
+            hookActivityThreadBindService(lpparam.classLoader);
+            hookActivityThreadServiceArgs(lpparam.classLoader);
+            hookVoiceServiceOnStartCommand(lpparam.classLoader);
+            hookVoiceServiceHandleIntent(lpparam.classLoader);
+        }
 
         // [v3] 内容旁路：不再改道，改为把"手势唤起 + 会话内容"投给 Minis 上游的分享入口。
         AssistRelay.install(lpparam.classLoader);

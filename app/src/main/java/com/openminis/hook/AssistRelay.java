@@ -56,51 +56,13 @@ public final class AssistRelay {
     /** 小爱自己的 FileProvider（cache_path 根 = cacheDir，grantUriPermissions=true）。 */
     private static final String FILE_AUTHORITY = "com.miui.voiceassist.fileprovider";
 
-    /** 总开关。 */
-    public static final boolean RELAY_ENABLED = true;
-    /** 双击小白条：转发。 */
-    public static final boolean FORWARD_DOUBLE_CLICK = true;
-    /** 长按电源键：转发。 */
-    public static final boolean FORWARD_POWER_LONG_PRESS = true;
-    /** 长按小白条：默认不转发（需求只点名两个手势）。 */
-    public static final boolean FORWARD_GESTURE_LONG_PRESS = false;
-    /** ubikitouch 的数字助手：保持原状，不转发。 */
-    public static final boolean FORWARD_UBIKITOUCH = false;
-    /** 小爱识屏：暂定，不接管（置 true 后识屏截图会作为图片附件一起转发）。 */
-    public static final boolean FORWARD_SCREEN_RECOGNITION = false;
-
-    /**
-     * 转发完成后退出小爱悬浮 UI：让 Minis 成为唯一前台，避免和小爱浮窗重叠。
-     *
-     * <p>做法是 {@code stopService(VoiceService)}——实测悬浮窗 {@code voice_assist_root}
-     * 随 Service 一起消失，下次手势唤起时系统会重新 startForegroundService。</p>
-     */
-    public static final boolean DISMISS_XIAOAI = true;
-    /** 投递后延迟多久再收小爱（先让极分享窗口/Minins 起来）。 */
+    /** 投递后延迟多久再收小爱（先让分享窗口 / Minis 起来）。 */
     private static final long DISMISS_DELAY_MS = 500L;
 
-    /**
-     * 是否继续转发"会话内容"（问句 / 小爱答复）。
-     *
-     * <p>默认关：小爱已经被我们关掉了，它不会再说出答案；开启只在"不退出小爱"的模式下有意义。</p>
-     */
-    public static final boolean FORWARD_CONTENT = true;
-
-    /** 图片 / 文件转发。 */
-    public static final boolean FORWARD_MEDIA = true;
-    /**
-     * SpeechQueryService 通道（{@code x20.i0.startServiceQuery}）的转发开关，默认关。
-     *
-     * <p>实测这条通道不只承载用户输入：点小爱结果卡片上的按钮也会被包装成一条
-     * query（例如"打开京东金融"），转发出去就变成一条用户没说过的话，还会顺手
-     * 把小爱关掉。真人的语音走 {@code y00.p.n0}（ASR final）、打字走
-     * {@code x20.i0.startQuery}，两条都已覆盖，所以这里只记录不投递。</p>
-     */
-    public static final boolean FORWARD_SPEECH_QUERY = false;
     /** 仅供 adb 联调：唤起 intent 里带 {@code minis_relay_attach_uri=<content uri>} 时直接挂一个附件。 */
     public static final boolean DEBUG_ATTACH_FROM_INTENT = true;
-    /** "打字 + 附件"链路的诊断日志（只打印、不改行为），摸清路径后可以关掉。 */
-    public static final boolean DIAG_MEDIA_SEND = true;
+    /** "打字 + 附件"链路的诊断日志（只打印、不改行为），联调时按需开启。 */
+    public static final boolean DIAG_MEDIA_SEND = false;
 
     /** 一次会话的内容转发窗口。 */
     private static final long SESSION_TTL_MS = 120_000L;
@@ -115,8 +77,9 @@ public final class AssistRelay {
     private static final long SOURCE_TTL_MS = 600_000L;
     /** 同一条消息的去重窗口。 */
     private static final long CONTENT_DEDUPE_MS = 30_000L;
-    private static volatile long sLastContentAt;
-    private static volatile String sLastContentKey;
+    private static final Object CONTENT_LOCK = new Object();
+    private static long sLastContentAt;
+    private static String sLastContentKey;
     private static volatile boolean sInstalled;
     /** 配置快照（来自模块 APK 的 RelayConfigProvider，1 s 缓存）。 */
     private static volatile RelayConfig sConfig = RelayConfig.defaults();
@@ -281,9 +244,10 @@ public final class AssistRelay {
                 + " triggerFrom=" + safeStringExtra(intent, "triggerFrom")
                 + " action=" + intent.getAction());
 
-        // 新会话：上一条会话里点过哪个"+"菜单入口不算数了
+        // 新会话：清空上一轮的"+"菜单入口与去重状态
         sEntry = Entry.UNKNOWN;
         sEntryAt = 0L;
+        clearContentDedupe();
         noteSource(source, "processIntent");
         if (!isForwardable(source)) {
             dropMedia();
@@ -389,9 +353,16 @@ public final class AssistRelay {
                 protected void beforeHookedMethod(MethodHookParam param) {
                     try {
                         Intent i = (Intent) param.args[0];
+                        if (!config().relayEnabled || i == null) {
+                            return;
+                        }
                         Source src = classify(i);
                         log("preWakeup source=" + src + " extras="
                                 + safeStringExtra(i, "voice_assist_start_from_key"));
+                        // 新会话：清空上一轮的"+"菜单入口与去重状态，避免被上轮翻译/陪伴挡住
+                        sEntry = Entry.UNKNOWN;
+                        sEntryAt = 0L;
+                        clearContentDedupe();
                         noteSource(src, "preWakeup");
                         if (!isForwardable(src)) {
                             dropMedia();
@@ -416,6 +387,9 @@ public final class AssistRelay {
                         protected void beforeHookedMethod(MethodHookParam param) {
                             try {
                                 Intent i = (Intent) param.args[0];
+                                if (!config().relayEnabled || i == null) {
+                                    return;
+                                }
                                 Source src = classify(i);
                                 log("speechQuery source=" + src + " action=" + i.getAction()
                                         + " query=" + safeStringExtra(i, "assist_query")
@@ -423,7 +397,10 @@ public final class AssistRelay {
                                         + " fromH5=" + safeIntExtra(i, "voice_assist_from_h5")
                                         + " addQueryCard=" + safeBoolExtra(i, "is_add_query_card")
                                         + " fromVT=" + safeBoolExtra(i, "fromVT"));
-                                noteSource(src, "speechQuery");
+                                // 只有携带明确来源时才更新当前会话，避免卡片/H5 请求把真实手势来源冲掉
+                                if (src != Source.OTHER) {
+                                    noteSource(src, "speechQuery");
+                                }
                                 String q = i.getStringExtra("assist_query");
                                 if (config().speechQuery && !isEmpty(q)) {
                                     deliverQuery(q, "speechQuery");
@@ -477,8 +454,9 @@ public final class AssistRelay {
         String text = isEmpty(query) ? "" : query.trim();
         Source source = resolvedSource();
         if (!isDeliverable(source)) {
-            // 这条链路用户明确说了不转发（ubikitouch / 识屏）。
+            // 这条渠道在配置里被关掉了，清掉可能暂存的附件后直接放过。
             log("message skipped via " + from + " (" + source + " not forwarded)");
+            dropMedia();
             return;
         }
         Entry entry = effectiveEntry(null);
@@ -493,14 +471,9 @@ public final class AssistRelay {
             dropMedia();
             return;
         }
-        if (!text.isEmpty()) {
-            long now = SystemClock.elapsedRealtime();
-            if (text.equals(sLastContentKey) && now - sLastContentAt < CONTENT_DEDUPE_MS) {
-                log("message deduped (" + from + ")");
-                return;
-            }
-            sLastContentKey = text;
-            sLastContentAt = now;
+        if (!text.isEmpty() && isDuplicateContent(text)) {
+            log("message deduped (" + from + ")");
+            return;
         }
 
         List<Media> media = takeMedia();
@@ -565,20 +538,42 @@ public final class AssistRelay {
         return Source.VOICE;
     }
 
+    private static boolean isDuplicateContent(String text) {
+        synchronized (CONTENT_LOCK) {
+            long now = SystemClock.elapsedRealtime();
+            if (text.equals(sLastContentKey) && now - sLastContentAt < CONTENT_DEDUPE_MS) {
+                return true;
+            }
+            sLastContentKey = text;
+            sLastContentAt = now;
+            return false;
+        }
+    }
+
+    private static void clearContentDedupe() {
+        synchronized (CONTENT_LOCK) {
+            sLastContentKey = null;
+            sLastContentAt = 0L;
+        }
+    }
+
     /**
-     * 消息层能不能投：和 {@link #isForwardable(Source)} 不同，这里管的是
-     * "用户已经把话发给小爱了，要不要送到 Minis"。默认放行（包括来源未知时的
-     * 语音兜底），只挡明确说"保持原状"的那几条链路。
+     * 消息层能不能投：所有可配置渠道都必须按 {@link RelayConfig} 判定，
+     * 未知来源 / 语音兜底（{@code VOICE} / {@code OTHER}）默认放行。
      */
     private static boolean isDeliverable(Source source) {
         RelayConfig c = config();
         switch (source) {
+            case DOUBLE_CLICK_GESTURE:
+                return c.doubleClick;
+            case POWER_LONG_PRESS:
+                return c.powerLongPress;
+            case GESTURE_LONG_PRESS:
+                return c.gestureLongPress;
             case UBIKITOUCH:
                 return c.ubikitouch;
             case SCREEN_RECOGNITION:
                 return c.screenRecognition;
-            case GESTURE_LONG_PRESS:
-                return c.gestureLongPress;
             default:
                 return true;
         }
@@ -1067,6 +1062,11 @@ public final class AssistRelay {
             log("media attach skipped: no context");
             return;
         }
+        Source source = resolvedSource();
+        if (!isDeliverable(source)) {
+            log("media ignored (" + source + " not forwarded) from=" + from + " uri=" + src);
+            return;
+        }
         Entry entry = effectiveEntry(from);
         if (!entryAllowed(entry)) {
             log("media ignored (entry " + entry + " off) from=" + from + " uri=" + src);
@@ -1414,7 +1414,7 @@ public final class AssistRelay {
 
     /**
      * 清掉上一次运行留下的 relay-*.jpg / pdf：Minis 收到后会把字节复制到自己
-     * 的 staging 目录，小爱 cache 里的这份只是投递用的中转，保留 30 分钟就该走了。
+     * 的 staging 目录，小爱 cache 里的这份只是投递用的中转，超过 {@link #MEDIA_TTL_MS}（5 分钟）就清理。
      */
     private static void sweepMediaCacheAsync(final Context ctx) {
         Thread t = new Thread(new Runnable() {

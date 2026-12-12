@@ -9,7 +9,7 @@ plugins {
 // 属于降级，要 adb install -r -d 或先卸载。
 val major = 2
 val minor = 6
-val patch = 1
+val patch = 2
 val relayLineOffset = 1_000_000
 
 android {
@@ -32,6 +32,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // 与既有 relay-v2.6 / relay-v2.6.1 保持同一 debug key 签名，确保可直接覆盖安装。
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

@@ -17,7 +17,7 @@
 | 分支 | Release 标签 / 资产 | versionName | 做的事 |
 |---|---|---|---|
 | `main`（冻结，仅存历史） | `v2.x` · `Minis.Assist.Hook_2.x.apk` | `2.5` | 只改道：手势唤起直接弹 Minis，小爱浮窗不出现 |
-| `feature/relay-share`（默认分支） | `relay-v2.x` · `Minis.Assist.Hook_2.x-relay.apk` | `2.6.1-relay` | 转发：小爱照常起来，用户发的内容（文字 / 图片 / 文件）被 hook 交给 Minis，随后收掉小爱浮窗 |
+| `feature/relay-share`（默认分支） | `relay-v2.x` · `Minis.Assist.Hook_2.x-relay.apk` | `2.6.2-relay` | 转发：小爱照常起来，用户发的内容（文字 / 图片 / 文件）被 hook 交给 Minis，随后收掉小爱浮窗 |
 
 两条线共用 `applicationId`，所以 **versionCode 划区间**，跨线不会撞号（2026-11-23 起）：
 
@@ -57,7 +57,7 @@
 | | 长按小白条 / 数字助手（ubikitouch）/ 小爱识屏 | 关 |
 | 「+」菜单入口 | 相机 / 相册 / 文档 / 识屏 | 开 |
 | | 屏幕翻译 / 小爱陪伴 | 关 |
-| 投递行为 | 转发图片文件 / 转发后收掉小爱 / 转发小爱的答复 | 开 |
+| 投递行为 | 转发图片文件 / 转发后收掉小爱 / 引擎结果兜底转发 | 开 |
 | | 转发卡片·H5 指令 | 关 |
 | 外观 | 跟随系统取色（Monet，需 Android 12+） | 开 |
 
@@ -211,5 +211,6 @@ adb shell am force-stop com.miui.voiceassist
 | v2.3 (versionName 2.3) | 抑制落点下移到 `VoiceService.onStartCommand`，修掉派发层 return-early 造成的 `executeNesting` 泄漏与 `waited 20001ms` ANR；找不到该类时自动退回旧路径 |
 | v2.4 (versionName 2.4) | 透传 `com.openminis.hook.trigger_id`（每次唤起唯一 id），替代两边各自的时间窗去重 |
 | v2.5 (versionName 2.5) | 透传 `com.openminis.hook.trigger_source` + `com.openminis.hook.version`（协议版本 1）；`attach_screen` 改由来源枚举判定；日志补 `source=/protocol=` |
+| relay-v2.6.2 (versionName 2.6.2-relay · versionCode 1020602) | 修复双击小白条 / 长按电源键开关在投递阶段未生效的问题；修复 `preWakeup` 未清空上轮入口状态、`SpeechQueryService` 污染来源、禁用渠道仍拷贝/残留附件；同步消息去重并在新唤起时重置；关闭生产诊断探针与非活跃重定向日志；修正设置页 `content` 开关文案、Monet 落盘顺序与 `PillSwitch` 动画释放 |
 | relay-v2.6.1 (versionName 2.6.1-relay · versionCode 1020601) | 设置页重做：顶部状态总览卡（转发中 / 已暂停 + 渠道·入口计数 + 总开关）、分组卡片与状态栏安全区、自绘 M3 药丸开关、Monet 动态取色（API 31+，可关）、新增「外观」「关于」分组与配置快照点击复制、总开关关闭时其余分组整体置灰；`versionCode` 8 |
 | relay-v2.6 (versionName 2.6-relay) | 转发线首个发布：文字 / 图片 / 文件转发给 Minis，投递后收掉小爱浮窗；每条渠道与「+」菜单六个入口各有开关，设置页改版（卡片分组、状态色开关、安全区、版本号）；「屏幕翻译」「小爱陪伴」默认关闭 |

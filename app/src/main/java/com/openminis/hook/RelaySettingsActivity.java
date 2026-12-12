@@ -151,7 +151,8 @@ public final class RelaySettingsActivity extends Activity {
         addSwitchRow(behaviour, "转发后收掉小爱", "投递完成后关掉小爱浮窗，避免和 Minis 重叠",
                 "stopService(VoiceService)",
                 cfg.dismiss, value -> cfg.dismiss = value);
-        addSwitchRow(behaviour, "转发小爱的答复", "连引擎返回的答复一起转（一般不用开，Minis 自己会答）", null,
+        addSwitchRow(behaviour, "引擎结果兜底转发", "从 UiManager 回调兜底抓取用户问句（主链路漏抓时生效）",
+                "UiManager.onAll · onAsrResult",
                 cfg.content, null, false, true, value -> cfg.content = value);
         addSwitchRow(behaviour, "转发卡片 / H5 指令", "卡片按钮会变成一条 query", "SpeechQueryService",
                 cfg.speechQuery, "默认关", true, true, value -> cfg.speechQuery = value);
@@ -512,8 +513,9 @@ public final class RelaySettingsActivity extends Activity {
                 supported ? "关掉后用内置的蓝灰配色" : "系统版本太低，只能用内置配色",
                 tech, cfg.monet && supported, supported ? null : "不可用", false, supported,
                 value -> {
-                    // 监听器已经写过盘，这里只需要按新配色重建页面
                     cfg.monet = value;
+                    // 先落盘再重建，避免依赖 recreate() 的异步调度顺序
+                    persist();
                     recreate();
                 });
     }

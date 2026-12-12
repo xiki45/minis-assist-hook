@@ -146,6 +146,15 @@ final class PillSwitch extends View {
     }
 
     @Override
+    protected void onDetachedFromWindow() {
+        if (animator != null) {
+            animator.cancel();
+            animator = null;
+        }
+        super.onDetachedFromWindow();
+    }
+
+    @Override
     protected void drawableStateChanged() {
         super.drawableStateChanged();
         // 总开关关掉后整组开关会被 setEnabled(false)，这里保证禁用态真的重画
